@@ -1,0 +1,15 @@
+services:
+  - type: web
+    name: elcom-rozliczenia
+    runtime: python
+    buildCommand: pip install -r requirements.txt
+    startCommand: cd app && ELCOM_ROZLICZENIA_HOST=0.0.0.0 python app.py
+    envVars:
+      - key: ELCOM_SYNC_ENABLED
+        value: "true"
+      - key: ELCOM_WORKSPACE_ID
+        value: elcom
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_KEY
+        sync: false

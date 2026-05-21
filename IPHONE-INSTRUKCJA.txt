@@ -1,0 +1,17 @@
+ELCOM-Rozliczenia na iPhone
+
+Wersja iPhone dziala jako PWA, czyli aplikacja webowa dodana do ekranu poczatkowego.
+
+1. Wdroz aplikacje na hostingu HTTPS, np. Render.
+2. W konfiguracji hostingu ustaw:
+
+   ELCOM_SYNC_ENABLED=true
+   ELCOM_WORKSPACE_ID=elcom
+   SUPABASE_URL=adres projektu Supabase
+   SUPABASE_KEY=anon/public key Supabase
+
+3. Otworz adres aplikacji w Safari na iPhonie.
+4. Wybierz Udostepnij.
+5. Wybierz Do ekranu poczatkowego.
+
+Od tej chwili ELCOM-Rozliczenia uruchamia sie z ikony na iPhonie i korzysta z tych samych danych Supabase.

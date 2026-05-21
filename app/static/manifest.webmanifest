@@ -1,0 +1,25 @@
+{
+  "name": "ELCOM-Rozliczenia",
+  "short_name": "ELCOM",
+  "description": "Rozliczanie zleceń, materiałów, robocizny i realizacji ELCOM.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0d1117",
+  "theme_color": "#0a0e13",
+  "icons": [
+    {
+      "src": "/logo_elcom.jpg",
+      "sizes": "192x192",
+      "type": "image/jpeg",
+      "purpose": "any"
+    },
+    {
+      "src": "/logo_elcom.jpg",
+      "sizes": "512x512",
+      "type": "image/jpeg",
+      "purpose": "any"
+    }
+  ]
+}

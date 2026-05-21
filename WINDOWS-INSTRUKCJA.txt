@@ -1,0 +1,15 @@
+ELCOM-Rozliczenia na Windows
+
+1. Zainstaluj Python 3.12 albo nowszy.
+2. Otworz terminal w folderze programu.
+3. Uruchom:
+
+   pip install -r requirements.txt
+
+4. Uruchom plik:
+
+   windows\ELCOM-Rozliczenia.bat
+
+5. W przegladarce kliknij Sync i wpisz te same dane Supabase co na Macu.
+
+Jesli aplikacja bedzie wdrozona jako PWA w chmurze, na Windowsie wystarczy wejsc na jej adres w Edge/Chrome i wybrac instalacje aplikacji z menu przegladarki.
