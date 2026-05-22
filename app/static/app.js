@@ -469,7 +469,10 @@ function renderLabor(rows) {
 function bind() {
   on("syncBtn", "click", openSyncDialog);
   on("saveBtn", "click", () => save());
-  on("exportBtn", "click", () => { window.location.href = `/api/export/${selectedId}`; });
+  on("exportPricedBtn", "click", () => { window.location.href = `/api/export/${selectedId}?mode=priced`; });
+  on("exportSimpleBtn", "click", () => { window.location.href = `/api/export/${selectedId}?mode=simple`; });
+  on("exportPricedWorkBtn", "click", () => { window.location.href = `/api/export/${selectedId}?mode=priced_work`; });
+  on("exportSimpleWorkBtn", "click", () => { window.location.href = `/api/export/${selectedId}?mode=simple_work`; });
   on("projectSearch", "input", renderProjects);
   document.querySelectorAll(".status-tab").forEach((button) => {
     button.onclick = () => {
@@ -596,11 +599,11 @@ function blankMaterial() {
 }
 
 function blankSeparator(name = "nr WZ-") {
-  return { id: uid(), type: "separator", name };
+  return { id: uid(), type: "separator", name, created_at: new Date().toISOString() };
 }
 
-function importSeparator(name, batchId) {
-  return { id: uid(), type: "separator", name, import_batch_id: batchId };
+function importSeparator(name, batchId, documentDate = "") {
+  return { id: uid(), type: "separator", name, import_batch_id: batchId, document_date: documentDate, created_at: new Date().toISOString() };
 }
 
 async function importPdf(event) {
@@ -647,7 +650,7 @@ function confirmImport(event) {
   const importedAt = new Date().toISOString();
   const batchId = uid();
   const separatorName = documentLabel(pendingImport.document, pendingImport.document_date);
-  p.materials.push(importSeparator(separatorName, batchId));
+  p.materials.push(importSeparator(separatorName, batchId, pendingImport.document_date || ""));
   p.materials.push(...selected.map((item) => ({
     ...item,
     id: uid(),

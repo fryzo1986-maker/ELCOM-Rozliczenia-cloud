@@ -9,6 +9,8 @@ services:
         value: "true"
       - key: ELCOM_WORKSPACE_ID
         value: elcom
+      - key: PYTHON_VERSION
+        value: "3.12.11"
       - key: SUPABASE_URL
         sync: false
       - key: SUPABASE_KEY

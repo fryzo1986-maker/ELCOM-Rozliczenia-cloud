@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="pl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0a0e13">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="ELCOM-Rozliczenia">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <title>ELCOM-Rozliczenia</title>
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="apple-touch-icon" href="/logo_elcom.jpg">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <aside class="sidebar">
+    <div class="brand">
+      <span class="brand-logo"><img src="/logo_elcom.jpg" alt="ELCOM"></span>
+      <div>
+        <strong>ELCOM-Rozliczenia</strong>
+        <small>koszty realizacji</small>
+      </div>
+    </div>
+    <div class="side-actions">
+      <button id="newProjectBtn" class="primary">+ Zlecenie</button>
+      <label class="file-button">
+        Import PDF
+        <input id="pdfInput" type="file" accept="application/pdf">
+      </label>
+    </div>
+    <div class="search-box">
+      <input id="projectSearch" type="search" placeholder="Szukaj zlecenia">
+    </div>
+    <div class="status-tabs" role="tablist" aria-label="Status zleceń">
+      <button id="openFilterBtn" class="status-tab active" data-filter="active">Otwarte</button>
+      <button id="doneFilterBtn" class="status-tab" data-filter="done">Rozliczone</button>
+    </div>
+    <div class="last-edit-box">
+      <span>Data ostatniej edycji</span>
+      <strong id="lastEditDate">Brak importów</strong>
+    </div>
+    <nav id="projectList"></nav>
+  </aside>
+
+  <main>
+    <header class="topbar">
+      <div>
+        <h1 id="projectTitle">Zlecenie</h1>
+        <p id="projectSubtitle">Materiały, dniówki i wynik realizacji.</p>
+      </div>
+      <div class="controls">
+        <button id="syncBtn">Sync</button>
+        <button id="saveBtn" class="primary">Zapisz</button>
+        <button id="exportPricedBtn">XLSX z cenami</button>
+        <button id="exportSimpleBtn">XLSX bez cen</button>
+        <button id="exportPricedWorkBtn">XLSX z cenami + prace</button>
+        <button id="exportSimpleWorkBtn">XLSX bez cen + prace</button>
+        <button id="deleteProjectBtn" class="danger">Usuń</button>
+      </div>
+    </header>
+
+    <section class="grid cols-4 kpis">
+      <div class="card kpi"><span>Materiały</span><strong id="kpiMaterials">0,00 zł</strong></div>
+      <div class="card kpi"><span>Dniówki</span><strong id="kpiLabor">0,00 zł</strong></div>
+      <div class="card kpi"><span>Koszty całe</span><strong id="kpiCosts">0,00 zł</strong></div>
+      <div class="card kpi"><span>Różnica / zysk</span><strong id="kpiProfit">0,00 zł</strong></div>
+    </section>
+
+    <section class="split">
+      <div class="grid">
+        <section class="panel">
+          <div class="section-head">
+            <h2>Dane zlecenia</h2>
+          </div>
+          <div class="form-row">
+            <label>Nazwa<input id="projectName"></label>
+            <label>Klient / opis<input id="projectClient"></label>
+            <label>Status<select id="projectStatus"><option value="active">Otwarte</option><option value="done">Rozliczone</option></select></label>
+            <label>Wyceniono netto<input id="projectQuoted" type="number" step="0.01"></label>
+          </div>
+          <label>Notatki<textarea id="projectNotes"></textarea></label>
+        </section>
+
+        <section class="panel">
+          <div class="section-head">
+            <h2>Materiały</h2>
+            <div class="section-actions">
+              <button id="addMaterialSeparatorBtn">+ Separator</button>
+              <button id="addMaterialBtn">+ Pozycja</button>
+            </div>
+          </div>
+          <div class="table-wrap"><table id="materialsTable"></table></div>
+        </section>
+
+        <section class="panel">
+          <div class="section-head">
+            <h2>Dniówki i robocizna</h2>
+            <button id="addLaborBtn">+ Dniówka</button>
+          </div>
+          <div class="table-wrap"><table id="laborTable"></table></div>
+        </section>
+
+        <section class="panel">
+          <div class="section-head">
+            <h2>Inne koszty</h2>
+            <button id="addOtherBtn">+ Koszt</button>
+          </div>
+          <div class="table-wrap"><table id="otherTable"></table></div>
+        </section>
+      </div>
+
+      <aside class="summary panel">
+        <h2>Podliczenie</h2>
+        <div id="summaryRows"></div>
+        <h2>Separatory / WZ</h2>
+        <div id="importsList" class="muted-list"></div>
+      </aside>
+    </section>
+  </main>
+
+  <dialog id="importDialog">
+    <form method="dialog" class="dialog-card">
+      <div class="section-head">
+        <h2 id="importTitle">Import PDF</h2>
+        <button value="cancel">Zamknij</button>
+      </div>
+      <label>Przypisz do zlecenia<select id="importProject"></select></label>
+      <div class="table-wrap import-wrap"><table id="importTable"></table></div>
+      <div class="controls">
+        <button id="confirmImportBtn" class="primary" value="default">Dodaj zaznaczone</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="syncDialog">
+    <form method="dialog" class="dialog-card">
+      <div class="section-head">
+        <h2>Synchronizacja</h2>
+        <button value="cancel">Zamknij</button>
+      </div>
+      <label class="check-row"><input id="syncEnabled" type="checkbox"> Włącz synchronizację Supabase</label>
+      <label>Supabase URL<input id="syncUrl" placeholder="https://xxxx.supabase.co"></label>
+      <label>Anon/Public API key<input id="syncKey" type="password" placeholder="Wklej klucz anon/public"></label>
+      <label>Workspace ID<input id="syncWorkspace" placeholder="elcom"></label>
+      <div id="syncStatus" class="sync-status">Nie skonfigurowano.</div>
+      <div class="controls">
+        <button id="syncPullBtn">Pobierz z chmury</button>
+        <button id="syncPushBtn">Wyślij do chmury</button>
+        <button id="syncSaveBtn" class="primary">Zapisz ustawienia</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div id="toast"></div>
+  <script src="/app.js?v=20260522-export-work-modes"></script>
+</body>
+</html>

@@ -17,6 +17,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, quote, urlparse
 
 from openpyxl import Workbook
+from openpyxl.drawing.image import Image as ExcelImage
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
 from pypdf import PdfReader
@@ -24,6 +25,7 @@ from pypdf import PdfReader
 
 ROOT = Path(__file__).resolve().parent
 STATIC = ROOT / "static"
+LOGO_FILE = STATIC / "logo_elcom.jpg"
 BUNDLED_DATA = ROOT / "data"
 DATA = Path(os.environ.get("ELCOM_ROZLICZENIA_DATA_DIR", str(BUNDLED_DATA))).expanduser()
 EXPORTS = ROOT / "exports"
@@ -31,6 +33,13 @@ STATE_FILE = DATA / "state.json"
 STATE_BACKUP = DATA / "state.json.bak"
 SYNC_CONFIG_FILE = DATA / "sync_config.json"
 STATE_LOCK = threading.Lock()
+
+COMPANY_LINES = [
+    "Elcom-SmartSolutions",
+    "Stary Wiśnicz 22",
+    "32-720 Nowy Wiśnicz",
+    "NIP:8681791098",
+]
 
 
 def money(value) -> float:
@@ -268,9 +277,19 @@ def is_separator(item: dict) -> bool:
     return item.get("type") == "separator"
 
 
+def short_date(value) -> str:
+    text = str(value or "").strip()
+    match = re.search(r"\d{4}-\d{2}-\d{2}", text)
+    return match.group(0) if match else ""
+
+
 def import_document_label(item: dict) -> str:
     if is_separator(item):
-        return str(item.get("name") or "Separator").strip()
+        name = str(item.get("name") or "Separator").strip()
+        if re.search(r"\d{4}-\d{2}-\d{2}", name):
+            return name
+        date = short_date(item.get("document_date") or item.get("created_at") or item.get("createdAt"))
+        return f"{name} · {date}" if date else name
     custom = str(item.get("group_label") or item.get("groupLabel") or "").strip()
     if custom:
         return custom
@@ -282,7 +301,7 @@ def import_document_label(item: dict) -> str:
 
 def import_group_key(item: dict) -> str:
     if is_separator(item):
-        return str(item.get("id") or item.get("name") or "")
+        return str(item.get("import_batch_id") or item.get("importBatchId") or item.get("id") or item.get("name") or "")
     label = import_document_label(item)
     if not label:
         return ""
@@ -353,77 +372,159 @@ def parse_pdf_items(path: Path) -> dict:
     return {"document": doc_no.replace("nr ", ""), "document_date": doc_date, "project_hint": project_hint, "items": items}
 
 
-def export_project(project_id: str) -> Path:
+def append_export_separator(ws, label: str, column_count: int) -> None:
+    ws.append([label] + [""] * (column_count - 1))
+    ws.merge_cells(start_row=ws.max_row, start_column=1, end_row=ws.max_row, end_column=column_count)
+
+
+def setup_export_header(ws, project: dict, column_count: int) -> None:
+    ws.sheet_view.showGridLines = False
+    ws.merge_cells(start_row=1, start_column=3, end_row=3, end_column=column_count)
+    company = ws.cell(1, 3)
+    company.value = "\n".join(COMPANY_LINES)
+    company.font = Font(name="Calibri", size=11, bold=True, color="112149")
+    company.alignment = Alignment(horizontal="left", vertical="center", wrap_text=True)
+    ws.row_dimensions[1].height = 24
+    ws.row_dimensions[2].height = 24
+    ws.row_dimensions[3].height = 24
+    if LOGO_FILE.exists():
+        try:
+            logo = ExcelImage(str(LOGO_FILE))
+            logo.width = 205
+            logo.height = 54
+            ws.add_image(logo, "A1")
+        except Exception:
+            ws.cell(1, 1).value = "ELCOM"
+    else:
+        ws.cell(1, 1).value = "ELCOM"
+    ws.cell(5, 1).value = project["name"]
+    ws.merge_cells(start_row=5, start_column=1, end_row=5, end_column=column_count)
+    ws.row_dimensions[5].height = 28
+
+
+def append_priced_rows(ws, project: dict, include_work: bool = False) -> None:
+    previous_group = ""
+    for item in project.get("materials", []):
+        if is_separator(item):
+            append_export_separator(ws, import_document_label(item), 8)
+            previous_group = import_group_key(item)
+            continue
+        group_key = import_group_key(item)
+        group_label = import_document_label(item)
+        if group_key and group_key != previous_group:
+            append_export_separator(ws, group_label, 8)
+        previous_group = group_key or ""
+        ws.append(["Materiał", item.get("name"), money(item.get("quantity")), item.get("unit", "szt."), money(item.get("unit_net")), item_net(item), money(item.get("vat")), material_total(item)])
+    if include_work:
+        append_export_separator(ws, "", 8)
+        for item in project.get("labor", []):
+            ws.append(["Praca", item.get("employee"), money(item.get("hours")), "h", money(item.get("rate")), labor_total(item), 0, labor_total(item)])
+        for item in project.get("other_costs", []):
+            ws.append(["Inne", item.get("name"), money(item.get("quantity")), item.get("unit", "szt."), money(item.get("unit_net")), item_net(item), money(item.get("vat")), material_total(item)])
+
+
+def append_simple_rows(ws, project: dict, include_work: bool = False) -> None:
+    previous_group = ""
+    for item in project.get("materials", []):
+        if is_separator(item):
+            append_export_separator(ws, import_document_label(item), 5)
+            previous_group = import_group_key(item)
+            continue
+        group_key = import_group_key(item)
+        group_label = import_document_label(item)
+        if group_key and group_key != previous_group:
+            append_export_separator(ws, group_label, 5)
+        previous_group = group_key or ""
+        ws.append(["Materiał", item.get("name"), money(item.get("quantity")), item.get("unit", "szt."), material_total(item)])
+    if include_work:
+        append_export_separator(ws, "", 5)
+        for item in project.get("labor", []):
+            ws.append(["Praca", item.get("employee"), "", "", labor_total(item)])
+        for item in project.get("other_costs", []):
+            ws.append(["Inne", item.get("name"), money(item.get("quantity")), item.get("unit", "szt."), material_total(item)])
+
+
+def export_project(project_id: str, mode: str = "priced") -> Path:
     state = load_state()
     project = next((p for p in state["projects"] if p["id"] == project_id), state["projects"][0])
     totals = project_totals(project)
     wb = Workbook()
     ws = wb.active
     ws.title = "Rozliczenie"
-    headers = ["Typ", "Nazwa", "Ilość", "J.m.", "Netto/szt. zł", "Wartość netto", "VAT %", "Narzut %", "Razem"]
-    ws.append([project["name"], "", "", "", "", "", "", ""])
-    ws.merge_cells("A1:I1")
+    priced = mode in {"priced", "priced_work"}
+    include_work = mode in {"priced_work", "simple_work"}
+    headers = ["Typ", "Nazwa", "Ilość", "J.m.", "Netto/szt. zł", "Wartość netto", "VAT %", "Razem"] if priced else ["Typ", "Nazwa", "Ilość", "J.m.", "Razem"]
+    column_count = len(headers)
+    setup_export_header(ws, project, column_count)
     ws.append(headers)
-    previous_group = ""
-    for item in project.get("materials", []):
-        if is_separator(item):
-            ws.append([import_document_label(item), "", "", "", "", "", "", "", ""])
-            ws.merge_cells(start_row=ws.max_row, start_column=1, end_row=ws.max_row, end_column=9)
-            previous_group = import_group_key(item)
-            continue
-        group_key = import_group_key(item)
-        group_label = import_document_label(item)
-        if group_key and group_key != previous_group:
-            ws.append([group_label, "", "", "", "", "", "", "", ""])
-            ws.merge_cells(start_row=ws.max_row, start_column=1, end_row=ws.max_row, end_column=9)
-        previous_group = group_key or ""
-        ws.append(["Materiał", item.get("name"), money(item.get("quantity")), item.get("unit", "szt."), money(item.get("unit_net")), item_net(item), money(item.get("vat")), money(item.get("markup")), material_total(item)])
-    for item in project.get("labor", []):
-        ws.append(["Dniówka", item.get("employee"), money(item.get("hours")), "h", money(item.get("rate")), labor_total(item), 0, 0, labor_total(item)])
-    for item in project.get("other_costs", []):
-        ws.append(["Inne", item.get("name"), money(item.get("quantity")), item.get("unit", "szt."), money(item.get("unit_net")), item_net(item), money(item.get("vat")), money(item.get("markup")), material_total(item)])
+    header_row = ws.max_row
+    if priced:
+        append_priced_rows(ws, project, include_work)
+    else:
+        append_simple_rows(ws, project, include_work)
     ws.append([])
-    ws.append(["Razem netto", "", "", "", "", "", "", "", totals["materials_net"]])
-    ws.append(["Materiały z VAT/narzutem", "", "", "", "", "", "", "", totals["materials_total"]])
-    ws.append(["Robocizna", "", "", "", "", "", "", "", totals["labor"]])
-    ws.append(["Inne koszty", "", "", "", "", "", "", "", totals["other"]])
-    ws.append(["Koszty całe", "", "", "", "", "", "", "", totals["costs"]])
-    ws.append(["Wyceniono", "", "", "", "", "", "", "", totals["quoted"]])
-    ws.append(["Różnica / zysk", "", "", "", "", "", "", "", totals["profit"]])
-    widths = [14, 56, 10, 10, 13, 14, 10, 10, 14]
+    if priced:
+        ws.append(["Suma Netto", "", "", "", "", "", "", totals["materials_net"]])
+        ws.append(["Suma Brutto", "", "", "", "", "", "", totals["materials_total"]])
+    else:
+        ws.append(["Podsumowanie Brutto", "", "", "", totals["materials_total"]])
+    widths = [14, 56, 10, 10, 13, 14, 10, 14] if priced else [14, 66, 10, 10, 14]
     for idx, width in enumerate(widths, 1):
         ws.column_dimensions[get_column_letter(idx)].width = width
-    header_fill = PatternFill("solid", fgColor="1F6F68")
-    import_fill = PatternFill("solid", fgColor="DFF8F4")
-    title_fill = PatternFill("solid", fgColor="111827")
-    border = Border(bottom=Side(style="thin", color="CBD5E1"))
-    for cell in ws[1]:
+    header_fill = PatternFill("solid", fgColor="122049")
+    section_fill = PatternFill("solid", fgColor="D62828")
+    body_fill = PatternFill("solid", fgColor="F2F2F2")
+    title_fill = PatternFill("solid", fgColor="112149")
+    total_fill = PatternFill("solid", fgColor="E8EEF7")
+    border = Border(bottom=Side(style="thin", color="D9E2EC"))
+    for cell in ws[5]:
         cell.fill = title_fill
         cell.font = Font(color="FFFFFF", bold=True, size=16)
         cell.alignment = Alignment(horizontal="center")
-    for cell in ws[2]:
+    for cell in ws[header_row]:
         cell.fill = header_fill
         cell.font = Font(color="FFFFFF", bold=True)
-    for row in ws.iter_rows(min_row=3, max_row=ws.max_row):
+        cell.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
+    for row in ws.iter_rows(min_row=header_row + 1, max_row=ws.max_row):
         first = str(row[0].value or "")
         if first.startswith("nr "):
             for cell in row:
-                cell.fill = import_fill
-                cell.font = Font(color="14534D", bold=True)
-    for row in ws.iter_rows(min_row=2):
+                cell.fill = section_fill
+                cell.font = Font(color="FFFFFF", bold=True)
+                cell.alignment = Alignment(horizontal="left", vertical="center", wrap_text=True)
+        elif first in {"Suma Netto", "Suma Brutto", "Podsumowanie Brutto"}:
+            for cell in row:
+                cell.fill = total_fill
+                cell.font = Font(color="112149", bold=True)
+        elif any(cell.value is not None for cell in row):
+            for cell in row:
+                cell.fill = body_fill
+    for row in ws.iter_rows(min_row=5):
         for cell in row:
             cell.border = border
             cell.alignment = Alignment(vertical="center", wrap_text=True)
-    for row in range(3, ws.max_row + 1):
-        ws.cell(row, 5).number_format = '#,##0.00 "zł"'
-        ws.cell(row, 6).number_format = '#,##0.00 "zł"'
-        ws.cell(row, 7).number_format = '0%'
-        ws.cell(row, 8).number_format = '0%'
-        ws.cell(row, 9).number_format = '#,##0.00 "zł"'
-    ws.freeze_panes = "A3"
+    for row in range(header_row + 1, ws.max_row + 1):
+        if priced:
+            ws.cell(row, 5).number_format = '#,##0.00 "zł"'
+            ws.cell(row, 6).number_format = '#,##0.00 "zł"'
+            ws.cell(row, 7).number_format = '0%'
+            ws.cell(row, 8).number_format = '#,##0.00 "zł"'
+        else:
+            ws.cell(row, 5).number_format = '#,##0.00 "zł"'
+    for row_index in range(header_row + 1, ws.max_row + 1):
+        ws.row_dimensions[row_index].height = 21
+    ws.freeze_panes = f"A{header_row + 1}"
     EXPORTS.mkdir(exist_ok=True)
     filename = re.sub(r"[^0-9A-Za-zĄąĆćĘęŁłŃńÓóŚśŹźŻż _.-]+", "", project["name"]).strip() or "rozliczenie"
-    output = EXPORTS / f"{filename}.xlsx"
+    if priced and include_work:
+        output_name = f"{filename} - z cenami + prace.xlsx"
+    elif priced:
+        output_name = f"{filename} - z cenami.xlsx"
+    elif include_work:
+        output_name = f"{filename}-rozliczenie-Elcom-prace.xlsx"
+    else:
+        output_name = f"{filename}-rozliczenie-Elcom.xlsx"
+    output = EXPORTS / output_name
     wb.save(output)
     return output
 
@@ -462,7 +563,8 @@ class Handler(SimpleHTTPRequestHandler):
             return
         if parsed.path.startswith("/api/export/"):
             project_id = parsed.path.rsplit("/", 1)[-1]
-            output = export_project(project_id)
+            mode = parse_qs(parsed.query).get("mode", ["priced"])[0]
+            output = export_project(project_id, mode)
             data = output.read_bytes()
             self.send_response(200)
             self.send_header("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
